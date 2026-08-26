@@ -504,7 +504,7 @@ export const IssueCreateModal: React.FC<IssueCreateModalProps> = ({
                   <div className="p-3 rounded-lg bg-slate-900/60 border border-slate-800 text-[11px] text-slate-400 space-y-1">
                     <span className="font-semibold text-slate-300 block">ℹ LLM Triage Notice:</span>
                     <p>
-                      Set <code className="text-sky-300">OPENAI_API_KEY</code> or <code className="text-sky-300">GEMINI_API_KEY</code> in <code className="text-slate-300">.env.local</code> for real-time LLM severity scoring. <strong>pgvector semantic vector similarity below is fully functional!</strong>
+                      Set <code className="text-sky-300">GEMINI_API_KEY</code> in <code className="text-slate-300">.env.local</code> for real-time LLM severity scoring. <strong>pgvector semantic vector similarity below is fully functional!</strong>
                     </p>
                   </div>
                 )}

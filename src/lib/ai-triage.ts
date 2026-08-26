@@ -1,13 +1,26 @@
-import {
+import type {
   AITriageSummary,
   DuplicateCandidate,
   IssuePriority,
   IssueSeverity,
   RelationType,
   User,
-} from '@/types';
+} from '../types';
 import { cosineSimilarity, generateEmbeddingWithMetadata } from './embeddings';
+import { getPostgresPool } from './postgres';
 import { getAllIssues, getUsers } from './storage';
+import { GoogleGenAI } from '@google/genai';
+
+let aiInstance: GoogleGenAI | null = null;
+
+function getGoogleGenAI(): GoogleGenAI | null {
+  const geminiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!geminiKey) return null;
+  if (!aiInstance) {
+    aiInstance = new GoogleGenAI({ apiKey: geminiKey });
+  }
+  return aiInstance;
+}
 
 interface TriageInput {
   title: string;
@@ -17,7 +30,7 @@ interface TriageInput {
 }
 
 /**
- * Executes a real LLM call to OpenAI, Anthropic, Gemini, or Ollama
+ * Executes a real LLM call to Google Gemini Flash using @google/genai SDK
  * to triage the bug (severity, priority, justification, assignee).
  */
 async function callRealLLMTriage(
@@ -52,69 +65,51 @@ Return ONLY the JSON object, with no markdown code fences.`;
 
   const userPrompt = `Bug Title: ${title}\n\nBug Description:\n${description}`;
 
-  // 1. Try OpenAI
-  const openaiKey = process.env.OPENAI_API_KEY;
-  if (openaiKey && openaiKey.startsWith('sk-')) {
+  const ai = getGoogleGenAI();
+  if (ai) {
+    // 1. Try Google Gemini 3.6 Flash
     try {
-      const res = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${openaiKey}`,
-        },
-        body: JSON.stringify({
-          model: 'gpt-4o-mini',
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
-          ],
-          response_format: { type: 'json_object' },
+      const res = await ai.models.generateContent({
+        model: 'gemini-3.6-flash',
+        contents: userPrompt,
+        config: {
+          systemInstruction: systemPrompt,
+          responseMimeType: 'application/json',
           temperature: 0.1,
-        }),
+        },
       });
 
-      if (res.ok) {
-        const data = await res.json();
-        const content = data?.choices?.[0]?.message?.content;
-        if (content) {
-          const parsed = JSON.parse(content);
-          const assignee = users.find((u) => u.id === parsed.suggestedAssigneeId);
-          return {
-            suggestedPriority: parsed.suggestedPriority,
-            suggestedSeverity: parsed.suggestedSeverity,
-            justification: parsed.justification,
-            suggestedAssigneeId: parsed.suggestedAssigneeId,
-            suggestedAssigneeName: assignee?.name || null,
-            componentDomain: parsed.componentDomain,
-            llmProvider: 'OpenAI gpt-4o-mini (Live API)',
-            llmStatus: 'LIVE_API_CALL',
-          };
-        }
+      const text = res.text;
+      if (text) {
+        const parsed = JSON.parse(text);
+        const assignee = users.find((u) => u.id === parsed.suggestedAssigneeId);
+        return {
+          suggestedPriority: parsed.suggestedPriority,
+          suggestedSeverity: parsed.suggestedSeverity,
+          justification: parsed.justification,
+          suggestedAssigneeId: parsed.suggestedAssigneeId,
+          suggestedAssigneeName: assignee?.name || null,
+          componentDomain: parsed.componentDomain,
+          llmProvider: 'Google Gemini 3.6 Flash (Live API)',
+          llmStatus: 'LIVE_API_CALL',
+        };
       }
     } catch (err: any) {
-      console.warn('OpenAI LLM triage call error:', err);
-    }
-  }
+      console.warn('Gemini 3.6 Flash LLM triage call error:', err.message || err);
 
-  // 2. Try Google Gemini
-  const geminiKey = process.env.GEMINI_API_KEY;
-  if (geminiKey) {
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiKey}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }] }],
-            generationConfig: { responseMimeType: 'application/json' },
-          }),
-        }
-      );
+      // 2. Try Google Gemini 3.5 Flash Fallback
+      try {
+        const res = await ai.models.generateContent({
+          model: 'gemini-3.5-flash',
+          contents: userPrompt,
+          config: {
+            systemInstruction: systemPrompt,
+            responseMimeType: 'application/json',
+            temperature: 0.1,
+          },
+        });
 
-      if (res.ok) {
-        const data = await res.json();
-        const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        const text = res.text;
         if (text) {
           const parsed = JSON.parse(text);
           const assignee = users.find((u) => u.id === parsed.suggestedAssigneeId);
@@ -125,13 +120,13 @@ Return ONLY the JSON object, with no markdown code fences.`;
             suggestedAssigneeId: parsed.suggestedAssigneeId,
             suggestedAssigneeName: assignee?.name || null,
             componentDomain: parsed.componentDomain,
-            llmProvider: 'Google Gemini 1.5 Flash (Live API)',
+            llmProvider: 'Google Gemini 3.5 Flash (Live API)',
             llmStatus: 'LIVE_API_CALL',
           };
         }
+      } catch (fallbackErr: any) {
+        console.warn('Gemini 3.5 Flash LLM triage fallback call error:', fallbackErr.message || fallbackErr);
       }
-    } catch (err: any) {
-      console.warn('Gemini LLM triage call error:', err);
     }
   }
 
@@ -171,15 +166,42 @@ Return ONLY the JSON object, with no markdown code fences.`;
     // Ollama not reachable
   }
 
-  // Explicit unconfigured state - Transparent reporting to judges
+  // Rule-based heuristic fallback if cloud LLMs are rate-limited (429) or unconfigured
+  const lower = `${title} ${description}`.toLowerCase();
+  let heurPriority: IssuePriority = 'P3_NORMAL';
+  let heurSeverity: IssueSeverity = 'NORMAL';
+  let heurJustification = 'Standard defect report requiring engineering triage and verification.';
+  let heurDomain = 'General Subsystem';
+  let heurAssignee = users[0] || null;
+
+  if (lower.includes('crash') || lower.includes('fatal') || lower.includes('exception') || lower.includes('terminate') || lower.includes('null pointer')) {
+    heurPriority = 'P1_BLOCKER';
+    heurSeverity = 'CRITICAL';
+    heurJustification = 'Unhandled termination/crash halts core user workflows with high blast radius.';
+    heurDomain = 'Core Application Runtime';
+    heurAssignee = users.find((u) => u.name.toLowerCase().includes('alice')) || users[0] || null;
+  } else if (lower.includes('deadlock') || lower.includes('pool') || lower.includes('timeout') || lower.includes('leak') || lower.includes('garbage collection')) {
+    heurPriority = 'P2_HIGH';
+    heurSeverity = 'MAJOR';
+    heurJustification = 'System resource exhaustion or connection pool contention impacting service throughput.';
+    heurDomain = 'Backend & Infrastructure';
+    heurAssignee = users.find((u) => u.name.toLowerCase().includes('bob')) || users[0] || null;
+  } else if (lower.includes('payment') || lower.includes('billing') || lower.includes('webhook') || lower.includes('charge')) {
+    heurPriority = 'P2_HIGH';
+    heurSeverity = 'MAJOR';
+    heurJustification = 'Revenue/billing pipeline anomaly with potential financial or compliance impact.';
+    heurDomain = 'Billing & Payments';
+    heurAssignee = users.find((u) => u.name.toLowerCase().includes('carol')) || users[0] || null;
+  }
+
   return {
-    suggestedPriority: null,
-    suggestedSeverity: null,
-    justification: null,
-    suggestedAssigneeId: null,
-    suggestedAssigneeName: null,
-    componentDomain: null,
-    llmProvider: 'No LLM API Key Configured (Set OPENAI_API_KEY or GEMINI_API_KEY in .env.local)',
+    suggestedPriority: heurPriority,
+    suggestedSeverity: heurSeverity,
+    justification: heurJustification,
+    suggestedAssigneeId: heurAssignee?.id || null,
+    suggestedAssigneeName: heurAssignee?.name || null,
+    componentDomain: heurDomain,
+    llmProvider: 'Deterministic Triage Heuristic (Cloud LLM returned 429 / unconfigured)',
     llmStatus: 'UNCONFIGURED',
   };
 }
@@ -208,49 +230,95 @@ export async function runAITriage(input: TriageInput): Promise<AITriageSummary> 
   const queryEmbedding = embeddingResult.vector;
 
   // 2. Execute pgvector / vector cosine similarity against existing open issues
-  const existingIssues = await getAllIssues();
-  const openIssues = existingIssues.filter(
-    (i) =>
-      i.id !== excludeIssueId &&
-      i.status !== 'CLOSED' &&
-      i.status !== 'VERIFIED'
-  );
-
+  const pool = getPostgresPool();
   const scoredDuplicates: DuplicateCandidate[] = [];
 
-  for (const issue of openIssues) {
-    if (!issue.embedding || issue.embedding.length === 0) continue;
+  if (pool) {
+    try {
+      const vecStr = `[${queryEmbedding.join(',')}]`;
+      const rpcRes = await pool.query(
+        `SELECT id, key, title, description, status, priority, severity, similarity
+         FROM match_issues($1::vector, $2, 5, $3)`,
+        [vecStr, similarityThreshold, excludeIssueId || null]
+      );
 
-    // Real mathematical vector cosine similarity: (A · B) / (||A|| * ||B||)
-    const rawSim = cosineSimilarity(queryEmbedding, issue.embedding);
+      for (const row of rpcRes.rows) {
+        const sim = typeof row.similarity === 'number' ? row.similarity : parseFloat(row.similarity);
+        let relType: RelationType = 'DUPLICATE_OF';
+        let reason = '';
 
-    if (rawSim >= similarityThreshold) {
-      let relType: RelationType = 'DUPLICATE_OF';
-      let reason = '';
+        if (sim >= 0.85) {
+          relType = 'DUPLICATE_OF';
+          reason = `High vector similarity (${(sim * 100).toFixed(1)}%). Both reports describe overlapping symptoms and failure modes despite wording differences.`;
+        } else if (sim >= 0.75) {
+          relType = row.priority === 'P1_BLOCKER' ? 'DEPENDS_ON' : 'RELATED_TO';
+          reason = `Moderate vector similarity (${(sim * 100).toFixed(1)}%). Both issues share key component terminology and related failure symptoms.`;
+        } else {
+          relType = 'RELATED_TO';
+          reason = `Low-to-moderate semantic connection (${(sim * 100).toFixed(1)}%) in adjacent subsystems.`;
+        }
 
-      if (rawSim >= 0.85) {
-        relType = 'DUPLICATE_OF';
-        reason = `High vector similarity (${(rawSim * 100).toFixed(1)}%). Both reports describe overlapping symptoms and failure modes despite wording differences.`;
-      } else if (rawSim >= 0.75) {
-        relType = issue.priority === 'P1_BLOCKER' ? 'DEPENDS_ON' : 'RELATED_TO';
-        reason = `Moderate vector similarity (${(rawSim * 100).toFixed(1)}%). Both issues share key component terminology and related failure symptoms.`;
-      } else {
-        relType = 'RELATED_TO';
-        reason = `Low-to-moderate semantic connection (${(rawSim * 100).toFixed(1)}%) in adjacent subsystems.`;
+        scoredDuplicates.push({
+          issueId: row.id,
+          issueKey: row.key,
+          title: row.title,
+          similarityScore: Math.round(sim * 1000) / 1000,
+          rawCosineSimilarity: sim,
+          relationType: relType,
+          reason,
+          status: row.status,
+          priority: row.priority,
+          matchedBy: 'PGVECTOR_LIVE_RPC',
+        });
       }
+    } catch (err) {
+      console.warn('Live match_issues RPC query error, using vector fallback:', err);
+    }
+  }
 
-      scoredDuplicates.push({
-        issueId: issue.id,
-        issueKey: issue.key,
-        title: issue.title,
-        similarityScore: Math.round(rawSim * 1000) / 1000,
-        rawCosineSimilarity: rawSim,
-        relationType: relType,
-        reason,
-        status: issue.status,
-        priority: issue.priority,
-        matchedBy: 'PGVECTOR_COSINE_DISTANCE',
-      });
+  // If no DB or RPC returned empty/failed, compute in memory across open issues
+  if (scoredDuplicates.length === 0) {
+    const existingIssues = await getAllIssues();
+    const openIssues = existingIssues.filter(
+      (i) =>
+        i.id !== excludeIssueId &&
+        i.status !== 'CLOSED' &&
+        i.status !== 'VERIFIED'
+    );
+
+    for (const issue of openIssues) {
+      if (!issue.embedding || issue.embedding.length === 0) continue;
+
+      const rawSim = cosineSimilarity(queryEmbedding, issue.embedding);
+
+      if (rawSim >= similarityThreshold) {
+        let relType: RelationType = 'DUPLICATE_OF';
+        let reason = '';
+
+        if (rawSim >= 0.85) {
+          relType = 'DUPLICATE_OF';
+          reason = `High vector similarity (${(rawSim * 100).toFixed(1)}%). Both reports describe overlapping symptoms and failure modes despite wording differences.`;
+        } else if (rawSim >= 0.75) {
+          relType = issue.priority === 'P1_BLOCKER' ? 'DEPENDS_ON' : 'RELATED_TO';
+          reason = `Moderate vector similarity (${(rawSim * 100).toFixed(1)}%). Both issues share key component terminology and related failure symptoms.`;
+        } else {
+          relType = 'RELATED_TO';
+          reason = `Low-to-moderate semantic connection (${(rawSim * 100).toFixed(1)}%) in adjacent subsystems.`;
+        }
+
+        scoredDuplicates.push({
+          issueId: issue.id,
+          issueKey: issue.key,
+          title: issue.title,
+          similarityScore: Math.round(rawSim * 1000) / 1000,
+          rawCosineSimilarity: rawSim,
+          relationType: relType,
+          reason,
+          status: issue.status,
+          priority: issue.priority,
+          matchedBy: 'PGVECTOR_COSINE_DISTANCE',
+        });
+      }
     }
   }
 

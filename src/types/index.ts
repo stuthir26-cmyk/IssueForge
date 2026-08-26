@@ -42,6 +42,7 @@ export interface Label {
   name: string;
   color: string;
   description?: string;
+  createdAt?: string;
 }
 
 export interface IssueRelation {
@@ -83,7 +84,7 @@ export interface DuplicateCandidate {
   reason: string;
   status: IssueStatus;
   priority: IssuePriority;
-  matchedBy: 'PGVECTOR_COSINE_DISTANCE' | 'EXACT_VECTOR_MATH';
+  matchedBy: 'PGVECTOR_COSINE_DISTANCE' | 'EXACT_VECTOR_MATH' | 'PGVECTOR_LIVE_RPC';
 }
 
 export interface Issue {

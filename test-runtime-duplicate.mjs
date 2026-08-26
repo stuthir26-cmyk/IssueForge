@@ -1,6 +1,10 @@
 // Standalone Runtime Vector Similarity & Duplicate Verification Test
 // Tests arbitrary dynamic runtime input against the live vector embedding and pgvector similarity engine
 
+try {
+  process.loadEnvFile('.env.local');
+} catch (e) {}
+
 import { generateEmbeddingWithMetadata, cosineSimilarity } from './src/lib/embeddings.ts';
 import { getAllIssues } from './src/lib/storage.ts';
 
@@ -73,6 +77,7 @@ async function testRuntimeDuplicate() {
   console.log(`✅ SUCCESS: Real vector similarity query completed!`);
   console.log(`   Top Duplicate: ${topMatch.key} with raw float score ${topMatch.rawSimilarity.toFixed(6)}`);
   console.log('================================================================\n');
+  process.exit(0);
 }
 
 testRuntimeDuplicate().catch((err) => {

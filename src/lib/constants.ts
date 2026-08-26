@@ -1,4 +1,4 @@
-import { IssuePriority, IssueSeverity, IssueStatus, RelationType } from '@/types';
+import type { IssuePriority, IssueSeverity, IssueStatus, RelationType } from '../types';
 
 export const STATUS_CONFIG: Record<
   IssueStatus,

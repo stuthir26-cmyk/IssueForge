@@ -294,7 +294,7 @@ export default function IssueForgeHome() {
   // Filter & Sort Issues
   const filteredAndSortedIssues = useMemo(() => {
     const parsedFilters = parseSearchQuery(searchQuery, currentUser?.id);
-    let result = filterIssues(issues, parsedFilters);
+    const result = filterIssues(issues, parsedFilters);
 
     result.sort((a, b) => {
       let comp = 0;

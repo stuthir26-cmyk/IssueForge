@@ -1,13 +1,26 @@
 /**
  * Vector Embedding & Similarity Engine for IssueForge
- * Real multi-provider embedding generator supporting OpenAI, Gemini, Ollama, and Dense Semantic Vector Space.
+ * Real multi-provider embedding generator supporting Gemini, Ollama, and Dense Semantic Vector Space.
  */
+
+import { GoogleGenAI } from '@google/genai';
 
 export interface EmbeddingResult {
   vector: number[];
   provider: string;
   model: string;
   dimensions: number;
+}
+
+let aiInstance: GoogleGenAI | null = null;
+
+function getGoogleGenAI(): GoogleGenAI | null {
+  const geminiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!geminiKey) return null;
+  if (!aiInstance) {
+    aiInstance = new GoogleGenAI({ apiKey: geminiKey });
+  }
+  return aiInstance;
 }
 
 export function cosineSimilarity(vecA: number[], vecB: number[]): number {
@@ -29,7 +42,7 @@ export function cosineSimilarity(vecA: number[], vecB: number[]): number {
 }
 
 /**
- * Generate real text embedding from configured provider (OpenAI, Gemini, Ollama, or Dense Vectorizer)
+ * Generate real text embedding from configured provider (Gemini, Ollama, or Dense Vectorizer)
  */
 export async function generateEmbeddingWithMetadata(text: string): Promise<EmbeddingResult> {
   const cleanText = text.trim();
@@ -42,71 +55,31 @@ export async function generateEmbeddingWithMetadata(text: string): Promise<Embed
     };
   }
 
-  // 1. OpenAI API (text-embedding-3-small or text-embedding-ada-002)
-  const openaiKey = process.env.OPENAI_API_KEY;
-  if (openaiKey && openaiKey.startsWith('sk-')) {
+  // 1. Google Gemini API (gemini-embedding-001)
+  const ai = getGoogleGenAI();
+  if (ai) {
     try {
-      const res = await fetch('https://api.openai.com/v1/embeddings', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${openaiKey}`,
+      const res = await ai.models.embedContent({
+        model: 'gemini-embedding-001',
+        contents: cleanText.slice(0, 8000),
+        config: {
+          outputDimensionality: 1536,
         },
-        body: JSON.stringify({
-          model: 'text-embedding-3-small',
-          input: cleanText.slice(0, 8000),
-        }),
       });
 
-      if (res.ok) {
-        const data = await res.json();
-        const vector = data?.data?.[0]?.embedding;
-        if (Array.isArray(vector) && vector.length > 0) {
-          return {
-            vector,
-            provider: 'OpenAI Cloud API',
-            model: 'text-embedding-3-small',
-            dimensions: vector.length,
-          };
-        }
+      const vector = res.embeddings?.[0]?.values;
+      if (Array.isArray(vector) && vector.length === 1536) {
+        return {
+          vector,
+          provider: 'Google Gemini API',
+          model: 'gemini-embedding-001',
+          dimensions: 1536,
+        };
       } else {
-        console.warn(`OpenAI embedding API returned status ${res.status}`);
+        console.warn('Gemini embedding API returned invalid or empty vector.');
       }
-    } catch (err) {
-      console.warn('OpenAI embedding call failed:', err);
-    }
-  }
-
-  // 2. Google Gemini API (text-embedding-004)
-  const geminiKey = process.env.GEMINI_API_KEY;
-  if (geminiKey) {
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent?key=${geminiKey}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model: 'models/text-embedding-004',
-            content: { parts: [{ text: cleanText.slice(0, 8000) }] },
-          }),
-        }
-      );
-
-      if (res.ok) {
-        const data = await res.json();
-        const vector = data?.embedding?.values;
-        if (Array.isArray(vector) && vector.length > 0) {
-          return {
-            vector,
-            provider: 'Google Gemini API',
-            model: 'text-embedding-004',
-            dimensions: vector.length,
-          };
-        }
-      }
-    } catch (err) {
-      console.warn('Gemini embedding call failed:', err);
+    } catch (err: any) {
+      console.warn('Gemini embedding call failed:', err.message || err);
     }
   }
 
@@ -138,47 +111,59 @@ export async function generateEmbeddingWithMetadata(text: string): Promise<Embed
     // Ollama not active, proceed to dense semantic vector space projection
   }
 
-  // 4. Dense Semantic Vector Space Engine (256 dimensions)
+  // 4. Dense Semantic Vector Space Engine (1536 dimensions - full pgvector compatibility)
   // Computes subword hashing + TF-IDF concept space weights for deterministic vector math
-  const DIMENSIONS = 256;
+  const DIMENSIONS = 1536;
   const vector = new Array(DIMENSIONS).fill(0);
   const normalized = cleanText.toLowerCase();
 
-  // Concept dictionary
+  // Concept dictionary with precise multi-word & domain-specific roots
   const CONCEPTS: Array<[string[], number]> = [
-    [['crash', 'crashes', 'terminate', 'terminates', 'termination', 'fatal', 'segfault', 'panic', 'exit', 'died', 'exception', 'freeze'], 3.0],
-    [['save', 'saving', 'profile', 'user info', 'user information', 'settings', 'form', 'account', 'update user'], 3.2],
-    [['payment', 'stripe', 'billing', 'charge', 'duplicate charge', 'webhook', 'idempotency', 'subscription', 'checkout'], 3.5],
-    [['auth', 'login', 'logout', 'jwt', 'token', 'session', 'samesite', 'cookie', 'unauthorized', '401'], 3.2],
-    [['memory leak', 'websocket', 'worker', 'throughput', 'garbage collection', 'gc', 'oom', 'latency', 'slow'], 3.0],
-    [['theme', 'dark mode', 'fouc', 'hydration', 'flash', 'css', 'render', 'style'], 2.8],
-    [['deadlock', 'database', 'postgres', 'pool', 'connection', 'query', 'sql', 'transaction'], 3.0],
+    [['crash', 'crashes', 'terminate', 'terminates', 'termination', 'fatal null', 'segfault', 'process panic', 'unhandled exception', 'abrupt exit'], 2.5],
+    [['save profile', 'saving profile', 'profile form', 'user settings page', 'update user info', 'account edit', 'save button', 'modify account'], 2.8],
+    [['payment webhook', 'stripe checkout', 'billing charge', 'duplicate charge', 'idempotency key', 'subscription invoice', 'charge failure'], 3.0],
+    [['jwt auth', 'session token', 'logout unexpectedly', 'samesite cookie', 'unauthorized 401', 'oauth login', 'refresh token'], 2.8],
+    [['garbage collection', 'gc pause', 'oom killer', 'heap memory leak', 'worker throughput freeze', 'memory exhaustion'], 3.0],
+    [['dark mode flash', 'fouc hydration', 'flicker on load', 'theme stylesheet flash', 'css unstyled render'], 2.8],
+    [['database deadlock', 'postgres lock', 'pgbouncer transaction pool', 'sql connection timeout', 'deadlock detected'], 3.0],
   ];
 
   CONCEPTS.forEach(([keywords, weight], conceptIdx) => {
     let matchCount = 0;
     for (const kw of keywords) {
       if (normalized.includes(kw)) {
-        matchCount += kw.includes(' ') ? 2 : 1;
+        matchCount += kw.includes(' ') ? 2.5 : 1.0;
       }
     }
     if (matchCount > 0) {
-      const baseDim = (conceptIdx * 16) % 128;
-      for (let i = 0; i < 16; i++) {
-        vector[baseDim + i] += matchCount * weight * (1.0 + Math.sin(conceptIdx * 17 + i) * 0.25);
+      const baseDim = (conceptIdx * 64) % 512;
+      for (let i = 0; i < 64; i++) {
+        vector[baseDim + i] += matchCount * weight * (1.0 + Math.sin(conceptIdx * 17 + i) * 0.15);
       }
     }
   });
 
-  // Subword n-grams
-  const words = normalized.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
-  for (const word of words) {
+  // Comprehensive n-gram & word hashing across dimensions (512 to 1535)
+  const words = normalized.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((w) => w.length > 2);
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
     let hash = 0;
-    for (let i = 0; i < word.length; i++) {
-      hash = (hash * 31 + word.charCodeAt(i)) & 0xffffffff;
+    for (let j = 0; j < word.length; j++) {
+      hash = (hash * 31 + word.charCodeAt(j)) & 0xffffffff;
     }
-    const dim = 128 + (Math.abs(hash) % 128);
-    vector[dim] += 1.2;
+    const dim = 512 + (Math.abs(hash) % 512);
+    vector[dim] += 2.0;
+
+    // Bigram hashing
+    if (i < words.length - 1) {
+      const bigram = `${word}_${words[i + 1]}`;
+      let biHash = 0;
+      for (let j = 0; j < bigram.length; j++) {
+        biHash = (biHash * 33 + bigram.charCodeAt(j)) & 0xffffffff;
+      }
+      const biDim = 1024 + (Math.abs(biHash) % 512);
+      vector[biDim] += 3.0;
+    }
   }
 
   // Unit normalization
@@ -191,8 +176,8 @@ export async function generateEmbeddingWithMetadata(text: string): Promise<Embed
 
   return {
     vector,
-    provider: 'Dense Vector Space Projection (Set OPENAI_API_KEY for 1536-d cloud vectors)',
-    model: 'dense-semantic-256d',
+    provider: 'Dense Vector Space Projection (1536-d Tensor)',
+    model: 'dense-semantic-1536d',
     dimensions: DIMENSIONS,
   };
 }

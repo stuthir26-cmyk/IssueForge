@@ -3,22 +3,25 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 model User {
   id        String   @id @default(cuid())
   name      String
   email     String   @unique
-  avatarUrl String?
+  avatarUrl String?  @map("avatar_url")
   role      String   @default("ENGINEER")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
 
   assignedIssues Issue[] @relation("AssigneeRelation")
   reportedIssues Issue[] @relation("ReporterRelation")
   votes          Vote[]
+
+  @@map("users")
 }
 
 model Issue {
@@ -29,13 +32,13 @@ model Issue {
   status          String   @default("UNCONFIRMED") // UNCONFIRMED, CONFIRMED, IN_PROGRESS, RESOLVED, VERIFIED, CLOSED
   priority        String   @default("P3_NORMAL")   // P1_BLOCKER, P2_HIGH, P3_NORMAL, P4_LOW, P5_TRIVIAL
   severity        String   @default("NORMAL")      // CRITICAL, MAJOR, NORMAL, MINOR, TRIVIAL, ENHANCEMENT
-  assigneeId      String?
-  reporterId      String
-  votesCount      Int      @default(0)
+  assigneeId      String?  @map("assignee_id")
+  reporterId      String   @map("reporter_id")
+  votesCount      Int      @default(0) @map("votes_count")
   embedding       String?  // JSON string or vector representation
-  aiTriageSummary String?  // JSON string storing reasoning, confidence, suggested assignee
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  aiTriageSummary Json?    @map("ai_triage_summary")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at")
 
   assignee        User?    @relation("AssigneeRelation", fields: [assigneeId], references: [id])
   reporter        User     @relation("ReporterRelation", fields: [reporterId], references: [id])
@@ -49,6 +52,7 @@ model Issue {
   @@index([assigneeId])
   @@index([reporterId])
   @@index([votesCount])
+  @@map("issues")
 }
 
 model Label {
@@ -56,46 +60,50 @@ model Label {
   name        String   @unique
   color       String   @default("#64748b")
   description String?
-  createdAt   DateTime @default(now())
+  createdAt   DateTime @default(now()) @map("created_at")
 
   issues      IssueLabel[]
+
+  @@map("labels")
 }
 
 model IssueLabel {
   id        String   @id @default(cuid())
-  issueId   String
-  labelId   String
+  issueId   String   @map("issue_id")
+  labelId   String   @map("label_id")
 
   issue     Issue    @relation(fields: [issueId], references: [id], onDelete: Cascade)
   label     Label    @relation(fields: [labelId], references: [id], onDelete: Cascade)
 
   @@unique([issueId, labelId])
+  @@map("issue_labels")
 }
 
 model IssueRelation {
-  id                String   @id @default(cuid())
-  issueId           String
-  relatedIssueId    String
-  relationType      String   // DUPLICATE_OF, BLOCKS, DEPENDS_ON, CAUSED_BY, RELATED_TO
-  confidenceScore   Float    @default(1.0)
+  id                String    @id @default(cuid())
+  issueId           String    @map("issue_id")
+  relatedIssueId    String    @map("related_issue_id")
+  relationType      String    @map("relation_type") // DUPLICATE_OF, BLOCKS, DEPENDS_ON, CAUSED_BY, RELATED_TO
+  confidenceScore   Float     @default(1.0) @map("confidence_score")
   reason            String?
-  confirmedByHuman  Boolean  @default(false)
-  confirmedAt       DateTime?
-  createdAt         DateTime @default(now())
+  confirmedByHuman  Boolean   @default(false) @map("confirmed_by_human")
+  confirmedAt       DateTime? @map("confirmed_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
 
-  issue             Issue    @relation("IssueFrom", fields: [issueId], references: [id], onDelete: Cascade)
-  relatedIssue      Issue    @relation("IssueTo", fields: [relatedIssueId], references: [id], onDelete: Cascade)
+  issue             Issue     @relation("IssueFrom", fields: [issueId], references: [id], onDelete: Cascade)
+  relatedIssue      Issue     @relation("IssueTo", fields: [relatedIssueId], references: [id], onDelete: Cascade)
 
   @@unique([issueId, relatedIssueId, relationType])
   @@index([issueId])
   @@index([relatedIssueId])
+  @@map("issue_relations")
 }
 
 model Vote {
   id        String   @id @default(cuid())
-  issueId   String
-  userId    String
-  createdAt DateTime @default(now())
+  issueId   String   @map("issue_id")
+  userId    String   @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
 
   issue     Issue    @relation(fields: [issueId], references: [id], onDelete: Cascade)
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -103,13 +111,16 @@ model Vote {
   @@unique([issueId, userId])
   @@index([issueId])
   @@index([userId])
+  @@map("votes")
 }
 
 model SavedQuery {
   id          String   @id @default(cuid())
   name        String
   description String?
-  queryJson   String
-  isPreset    Boolean  @default(false)
-  createdAt   DateTime @default(now())
+  queryJson   Json     @map("query_json")
+  isPreset    Boolean  @default(false) @map("is_preset")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("saved_queries")
 }

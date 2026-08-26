@@ -1,4 +1,4 @@
-import { Issue } from '@/types';
+import type { Issue } from '../types';
 
 export interface ParsedSearchFilters {
   status?: string[];

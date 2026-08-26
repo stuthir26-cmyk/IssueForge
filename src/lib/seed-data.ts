@@ -1,4 +1,4 @@
-import { Issue, Label, SavedQuery, User } from '@/types';
+import type { Issue, Label, SavedQuery, User } from '../types';
 
 export const SEED_USERS: User[] = [
   {
