@@ -1,0 +1,115 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  name      String
+  email     String   @unique
+  avatarUrl String?
+  role      String   @default("ENGINEER")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  assignedIssues Issue[] @relation("AssigneeRelation")
+  reportedIssues Issue[] @relation("ReporterRelation")
+  votes          Vote[]
+}
+
+model Issue {
+  id              String   @id @default(cuid())
+  key             String   @unique
+  title           String
+  description     String
+  status          String   @default("UNCONFIRMED") // UNCONFIRMED, CONFIRMED, IN_PROGRESS, RESOLVED, VERIFIED, CLOSED
+  priority        String   @default("P3_NORMAL")   // P1_BLOCKER, P2_HIGH, P3_NORMAL, P4_LOW, P5_TRIVIAL
+  severity        String   @default("NORMAL")      // CRITICAL, MAJOR, NORMAL, MINOR, TRIVIAL, ENHANCEMENT
+  assigneeId      String?
+  reporterId      String
+  votesCount      Int      @default(0)
+  embedding       String?  // JSON string or vector representation
+  aiTriageSummary String?  // JSON string storing reasoning, confidence, suggested assignee
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  assignee        User?    @relation("AssigneeRelation", fields: [assigneeId], references: [id])
+  reporter        User     @relation("ReporterRelation", fields: [reporterId], references: [id])
+  labels          IssueLabel[]
+  relationsFrom   IssueRelation[] @relation("IssueFrom")
+  relationsTo     IssueRelation[] @relation("IssueTo")
+  votes           Vote[]
+
+  @@index([status])
+  @@index([priority])
+  @@index([assigneeId])
+  @@index([reporterId])
+  @@index([votesCount])
+}
+
+model Label {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  color       String   @default("#64748b")
+  description String?
+  createdAt   DateTime @default(now())
+
+  issues      IssueLabel[]
+}
+
+model IssueLabel {
+  id        String   @id @default(cuid())
+  issueId   String
+  labelId   String
+
+  issue     Issue    @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  label     Label    @relation(fields: [labelId], references: [id], onDelete: Cascade)
+
+  @@unique([issueId, labelId])
+}
+
+model IssueRelation {
+  id                String   @id @default(cuid())
+  issueId           String
+  relatedIssueId    String
+  relationType      String   // DUPLICATE_OF, BLOCKS, DEPENDS_ON, CAUSED_BY, RELATED_TO
+  confidenceScore   Float    @default(1.0)
+  reason            String?
+  confirmedByHuman  Boolean  @default(false)
+  confirmedAt       DateTime?
+  createdAt         DateTime @default(now())
+
+  issue             Issue    @relation("IssueFrom", fields: [issueId], references: [id], onDelete: Cascade)
+  relatedIssue      Issue    @relation("IssueTo", fields: [relatedIssueId], references: [id], onDelete: Cascade)
+
+  @@unique([issueId, relatedIssueId, relationType])
+  @@index([issueId])
+  @@index([relatedIssueId])
+}
+
+model Vote {
+  id        String   @id @default(cuid())
+  issueId   String
+  userId    String
+  createdAt DateTime @default(now())
+
+  issue     Issue    @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([issueId, userId])
+  @@index([issueId])
+  @@index([userId])
+}
+
+model SavedQuery {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  queryJson   String
+  isPreset    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+}

@@ -1,0 +1,97 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --background: #090d16;
+    --foreground: #f1f5f9;
+    --card: #0f172a;
+    --card-foreground: #f8fafc;
+    --popover: #0f172a;
+    --popover-foreground: #f8fafc;
+    --primary: #38bdf8;
+    --primary-foreground: #0284c7;
+    --secondary: #1e293b;
+    --secondary-foreground: #cbd5e1;
+    --muted: #1e293b;
+    --muted-foreground: #94a3b8;
+    --accent: #0284c7;
+    --accent-foreground: #ffffff;
+    --destructive: #ef4444;
+    --destructive-foreground: #ffffff;
+    --border: #1e293b;
+    --input: #1e293b;
+    --ring: #38bdf8;
+  }
+
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+}
+
+/* Dense Power-User Table Row Styles */
+.dense-table-row {
+  height: 38px;
+  transition: background-color 100ms ease;
+}
+
+.dense-table-row:hover {
+  background-color: rgba(30, 41, 59, 0.7);
+}
+
+.dense-table-row.selected {
+  background-color: rgba(56, 189, 248, 0.12);
+  outline: 1px solid rgba(56, 189, 248, 0.4);
+}
+
+/* Custom Scrollbar for dense view */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #090d16;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #1e293b;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #334155;
+}
+
+/* Pulsing Glow Animation for AI Suggestions */
+@keyframes ai-pulse {
+  0%, 100% {
+    box-shadow: 0 0 8px rgba(249, 115, 22, 0.4);
+  }
+  50% {
+    box-shadow: 0 0 16px rgba(249, 115, 22, 0.7);
+  }
+}
+
+.ai-glow {
+  animation: ai-pulse 2s infinite ease-in-out;
+}
+
+/* Shimmer animation for live copilot */
+@keyframes copilot-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.shimmer-bg {
+  background: linear-gradient(90deg, rgba(30,41,59,0) 0%, rgba(56,189,248,0.15) 50%, rgba(30,41,59,0) 100%);
+  background-size: 200% 100%;
+  animation: copilot-shimmer 2.5s infinite;
+}
