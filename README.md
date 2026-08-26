@@ -1,6 +1,8 @@
-# IssueForge ⚡
+# IssueForge
 
-> **A modern bug tracker inspired by Bugzilla's dense, power-user UI, featuring an embedded AI Triage Copilot + pgvector semantic bug relationship graph.**
+> AI-powered bug triage, semantic duplicate detection, and intelligent bug relationship visualization.
+
+🚀 **Live Demo:** https://issue-forge.vercel.app
 
 ![IssueForge Banner](https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=1200&auto=format&fit=crop&q=80)
 
